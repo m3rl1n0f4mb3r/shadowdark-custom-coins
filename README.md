@@ -10,6 +10,18 @@ A Foundry VTT module that extends the Shadowdark RPG system's coin management to
 - **Replaces Native Coin Tracking**: Takes over Shadowdark's coin management for enhanced functionality
 - **Smart Migration**: Automatically migrates existing coins from the native system
 
+## Screenshots
+
+### Character Sheet Integration
+![Character Sheet with Custom Coins](screenshots/character-sheet-coins.png)
+
+*The Inventory tab showing multiple coin types with automatic value calculation and encumbrance tracking*
+
+### Coin Type Configuration
+![Configure Coin Types Dialog](screenshots/configure-coin-types.png)
+
+*Game Settings dialog for managing coin types, values, and custom currencies*
+
 ## Installation
 
 Install using the module manifest URL in Foundry VTT:
