@@ -1,0 +1,10 @@
+{
+  "shadowdark-custom-coins": {
+    "settings": {
+      "coinsPerSlot": {
+        "name": "Coins Per Slot",
+        "hint": "Number of coins that fit in one inventory slot"
+      }
+    }
+  }
+}

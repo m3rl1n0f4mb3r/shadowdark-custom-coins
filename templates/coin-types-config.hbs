@@ -1,0 +1,55 @@
+<form class="coin-types-form">
+  <p class="notes">Configure the coin types available in your game. Set the value relative to 1 Gold Piece.</p>
+  
+  <div class="coin-types-list">
+    {{#each coinTypes}}
+    <div class="coin-type-row" data-key="{{key}}">
+      <div class="coin-field">
+        <label>Enabled</label>
+        <input type="checkbox" name="{{key}}.enabled" {{#if enabled}}checked{{/if}} />
+      </div>
+      
+      <div class="coin-field">
+        <label>Abbreviation</label>
+        <input type="text" name="{{key}}.abbreviation" value="{{abbreviation}}" placeholder="PP" />
+      </div>
+      
+      <div class="coin-field">
+        <label>Full Name</label>
+        <input type="text" name="{{key}}.label" value="{{label}}" placeholder="Platinum" />
+      </div>
+      
+      <div class="coin-field coin-field-narrow">
+        <label>Value (GP)</label>
+        <input type="number" name="{{key}}.value" value="{{value}}" step="0.01" min="0" />
+      </div>
+      
+      <div class="coin-field coin-field-narrow">
+        <label>Order</label>
+        <input type="number" name="{{key}}.order" value="{{order}}" min="1" />
+      </div>
+      
+      <div class="coin-actions">
+        <button type="button" class="delete-coin-type" data-key="{{key}}">
+          <i class="fas fa-trash"></i>
+        </button>
+      </div>
+    </div>
+    {{/each}}
+  </div>
+  
+  <div class="form-actions">
+    <button type="button" class="add-coin-type">
+      <i class="fas fa-plus"></i> Add Custom Coin Type
+    </button>
+  </div>
+  
+  <footer class="sheet-footer flexrow">
+    <button type="submit" name="submit">
+      <i class="fas fa-save"></i> Save Changes
+    </button>
+    <button type="button" name="reset">
+      <i class="fas fa-undo"></i> Cancel
+    </button>
+  </footer>
+</form>

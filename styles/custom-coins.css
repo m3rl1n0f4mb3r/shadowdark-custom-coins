@@ -1,0 +1,190 @@
+/* Custom Coins Styling */
+
+/* Container for all custom coins */
+.alt-coins-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.5rem 0;
+  align-items: center;  /* Center the rows themselves */
+}
+
+/* Coin input groups */
+.alt-coin-group {
+  display: flex;
+  flex-direction: row;     /* Side by side */
+  align-items: center;
+  justify-content: center; /* Center the group contents */
+  gap: 0.25rem;
+  margin-bottom: 0;
+  padding: 0.1rem 0;
+  width: 100%;            /* Full width available */
+}
+
+.alt-coin-input {
+  text-align: center;
+  width: 60px;  /* Fixed width for consistency */
+}
+
+.alt-coin-group label {
+  text-align: center;
+  min-width: 30px;
+  font-weight: bold;
+}
+
+/* Summary display */
+.alt-coin-summary {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.1);
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 3px;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  font-size: 0.6rem;
+  font-weight: bold;
+}
+
+.coin-total,
+.coin-slots {
+  white-space: nowrap;
+}
+
+/* Configuration Form Styles */
+.coin-types-config .window-content {
+  padding: 1rem;
+}
+
+.coin-types-form .notes {
+  margin-bottom: 1rem;
+  padding: 0.5rem;
+  background: rgba(255, 255, 255, 0.1);
+  border-left: 3px solid #4a90e2;
+  font-style: italic;
+}
+
+.coin-types-list {
+  margin-bottom: 1rem;
+}
+
+.coin-type-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 3px;
+}
+
+.coin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.coin-field-narrow {
+  flex: 0 0 80px;
+}
+
+.coin-field label {
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: #666;
+}
+
+.coin-field input[type="text"],
+.coin-field input[type="number"] {
+  padding: 0.25rem;
+  border: 1px solid #999;
+  border-radius: 3px;
+}
+
+.coin-field input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.coin-actions {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 0.25rem;
+}
+
+.delete-coin-type {
+  padding: 0.5rem;
+  background: #d32f2f;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.delete-coin-type:hover {
+  background: #b71c1c;
+}
+
+.form-actions {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #ccc;
+}
+
+.add-coin-type {
+  padding: 0.5rem 1rem;
+  background: #4a90e2;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-weight: bold;
+  transition: background 0.2s;
+}
+
+.add-coin-type:hover {
+  background: #357abd;
+}
+
+.add-coin-type i {
+  margin-right: 0.5rem;
+}
+
+.sheet-footer {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 2px solid #ccc;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.sheet-footer button {
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-weight: bold;
+  transition: background 0.2s;
+}
+
+.sheet-footer button[type="submit"] {
+  background: #4caf50;
+  color: white;
+}
+
+.sheet-footer button[type="submit"]:hover {
+  background: #388e3c;
+}
+
+.sheet-footer button[name="reset"] {
+  background: #757575;
+  color: white;
+}
+
+.sheet-footer button[name="reset"]:hover {
+  background: #616161;
+}
