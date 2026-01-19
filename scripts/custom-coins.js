@@ -72,6 +72,69 @@ class CustomCoins {
 
     // Hook into item deletion to prevent deletion of coin weight item
     Hooks.on("preDeleteItem", this.onPreDeleteItem.bind(this));
+
+    // Hook into actor updates to intercept system.coins changes (e.g., from selling items)
+    Hooks.on("preUpdateActor", this.onPreUpdateActor.bind(this));
+  }
+
+  /**
+   * Intercept updates to system.coins and redirect them to our flag storage.
+   * This handles cases where external code (like selling gems/treasure) writes
+   * directly to system.coins instead of using our custom coin system.
+   */
+  static onPreUpdateActor(actor, updateData, options, userId) {
+    if (actor.type !== "Player") return;
+
+    // Check if system.coins is being updated
+    const coinsUpdate = updateData.system?.coins;
+    if (!coinsUpdate) return;
+
+    this.log(false, "Intercepted system.coins update:", coinsUpdate);
+
+    // Get current coin values from our flags (what we're tracking)
+    const currentCoins = this.getActorCoins(actor);
+
+    // Calculate what's being added for each coin type
+    // Since we keep system.coins at 0, any non-zero value is new coins being added
+    const coinTypes = ["gp", "sp", "cp"];
+    const additions = {};
+    let hasAdditions = false;
+
+    for (const type of coinTypes) {
+      if (coinsUpdate[type] !== undefined && coinsUpdate[type] > 0) {
+        additions[type] = coinsUpdate[type];
+        hasAdditions = true;
+        this.log(false, `Detected ${coinsUpdate[type]} ${type} being added`);
+      }
+    }
+
+    if (hasAdditions) {
+      // Schedule the flag updates for after this update completes
+      // We use setTimeout to avoid modifying the actor during the preUpdate hook
+      setTimeout(async () => {
+        for (const [type, amount] of Object.entries(additions)) {
+          const newValue = (currentCoins[type] || 0) + amount;
+          await actor.setFlag(this.ID, `coins.${type}`, newValue);
+          this.log(false, `Updated ${type} flag: ${currentCoins[type] || 0} + ${amount} = ${newValue}`);
+        }
+
+        // Sync the coin weight item
+        await this.syncCoinWeightItem(actor);
+
+        // Re-render any open sheets for this actor
+        Object.values(ui.windows).forEach((app) => {
+          if (app.actor?.id === actor.id) {
+            app.render();
+          }
+        });
+
+        this.log(true, `Redirected coin sale to custom coins for ${actor.name}`);
+      }, 0);
+
+      // Zero out the system.coins update to prevent native coin tracking
+      // This modifies updateData in place, which affects the actual update
+      updateData.system.coins = { gp: 0, sp: 0, cp: 0 };
+    }
   }
 
   static async ready() {
