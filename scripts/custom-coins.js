@@ -61,6 +61,14 @@ class CustomCoins {
     }
   }
 
+  /**
+   * Check if an actor is an item-piles actor (loot pile, merchant, etc.)
+   * Item-piles actors should use native coin storage to allow item-piles to manage currency distribution.
+   */
+  static isItemPilesActor(actor) {
+    return !!actor.getFlag("item-piles", "data");
+  }
+
   static initialize() {
     this.log(false, "Initializing Custom Coins");
 
@@ -84,6 +92,9 @@ class CustomCoins {
    */
   static onPreUpdateActor(actor, updateData, options, userId) {
     if (actor.type !== "Player") return;
+
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
 
     // Check if system.coins is being updated
     const coinsUpdate = updateData.system?.coins;
@@ -139,7 +150,10 @@ class CustomCoins {
 
   static async ready() {
     // Migrate existing coins from system.coins to flags (one-time migration)
-    for (const actor of game.actors.filter((a) => a.type === "Player")) {
+    // Skip item-piles actors - they should use native coin storage
+    for (const actor of game.actors.filter(
+      (a) => a.type === "Player" && !this.isItemPilesActor(a)
+    )) {
       await this.migrateCoinStorage(actor);
       await this.syncCoinWeightItem(actor);
     }
@@ -195,6 +209,9 @@ class CustomCoins {
   }
 
   static async migrateCoinStorage(actor) {
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
+
     const coinTypes = this.getCoinTypes();
     let needsMigration = false;
     const updates = {};
@@ -235,6 +252,9 @@ class CustomCoins {
 
   static async syncCoinWeightItem(actor) {
     if (actor.type !== "Player") return;
+
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
 
     // Calculate slots for ALL coins (including GP, SP, CP)
     // We need to track everything because we need to apply the 100 free coins
