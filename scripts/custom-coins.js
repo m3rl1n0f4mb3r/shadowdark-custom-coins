@@ -601,17 +601,19 @@ class CustomCoins {
 
     // Create inputs for all enabled coin types in order
     enabledTypes.forEach(([typeKey, config]) => {
-      const value = coins[typeKey] || 0;
+      const rawValue = coins[typeKey] || 0;
+      // Use empty string for 0 so placeholder shows instead of "0"
+      const displayValue = rawValue > 0 ? rawValue : "";
       const isNative = ["gp", "sp", "cp"].includes(typeKey);
 
       // Create a new container matching Shadowdark's structure
       const newContainer = $('<div class="form-group alt-coin-group"></div>');
 
       // Use a different name for our visible inputs to avoid conflicts
-      const input = $(`<input 
-        type="number" 
-        name="alt-coin-${typeKey}" 
-        value="${value}" 
+      const input = $(`<input
+        type="number"
+        name="alt-coin-${typeKey}"
+        value="${displayValue}"
         min="0"
         data-dtype="Number"
         data-coin-type="${typeKey}"
