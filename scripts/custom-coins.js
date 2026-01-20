@@ -61,6 +61,14 @@ class CustomCoins {
     }
   }
 
+  /**
+   * Check if an actor is an item-piles actor (loot pile, merchant, etc.)
+   * Item-piles actors should use native coin storage to allow item-piles to manage currency distribution.
+   */
+  static isItemPilesActor(actor) {
+    return !!actor.getFlag("item-piles", "data");
+  }
+
   static initialize() {
     this.log(false, "Initializing Custom Coins");
 
@@ -72,11 +80,80 @@ class CustomCoins {
 
     // Hook into item deletion to prevent deletion of coin weight item
     Hooks.on("preDeleteItem", this.onPreDeleteItem.bind(this));
+
+    // Hook into actor updates to intercept system.coins changes (e.g., from selling items)
+    Hooks.on("preUpdateActor", this.onPreUpdateActor.bind(this));
+  }
+
+  /**
+   * Intercept updates to system.coins and redirect them to our flag storage.
+   * This handles cases where external code (like selling gems/treasure) writes
+   * directly to system.coins instead of using our custom coin system.
+   */
+  static onPreUpdateActor(actor, updateData, options, userId) {
+    if (actor.type !== "Player") return;
+
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
+
+    // Check if system.coins is being updated
+    const coinsUpdate = updateData.system?.coins;
+    if (!coinsUpdate) return;
+
+    this.log(false, "Intercepted system.coins update:", coinsUpdate);
+
+    // Get current coin values from our flags (what we're tracking)
+    const currentCoins = this.getActorCoins(actor);
+
+    // Calculate what's being added for each coin type
+    // Since we keep system.coins at 0, any non-zero value is new coins being added
+    const coinTypes = ["gp", "sp", "cp"];
+    const additions = {};
+    let hasAdditions = false;
+
+    for (const type of coinTypes) {
+      if (coinsUpdate[type] !== undefined && coinsUpdate[type] > 0) {
+        additions[type] = coinsUpdate[type];
+        hasAdditions = true;
+        this.log(false, `Detected ${coinsUpdate[type]} ${type} being added`);
+      }
+    }
+
+    if (hasAdditions) {
+      // Schedule the flag updates for after this update completes
+      // We use setTimeout to avoid modifying the actor during the preUpdate hook
+      setTimeout(async () => {
+        for (const [type, amount] of Object.entries(additions)) {
+          const newValue = (currentCoins[type] || 0) + amount;
+          await actor.setFlag(this.ID, `coins.${type}`, newValue);
+          this.log(false, `Updated ${type} flag: ${currentCoins[type] || 0} + ${amount} = ${newValue}`);
+        }
+
+        // Sync the coin weight item
+        await this.syncCoinWeightItem(actor);
+
+        // Re-render any open sheets for this actor
+        Object.values(ui.windows).forEach((app) => {
+          if (app.actor?.id === actor.id) {
+            app.render();
+          }
+        });
+
+        this.log(true, `Redirected coin sale to custom coins for ${actor.name}`);
+      }, 0);
+
+      // Zero out the system.coins update to prevent native coin tracking
+      // This modifies updateData in place, which affects the actual update
+      updateData.system.coins = { gp: 0, sp: 0, cp: 0 };
+    }
   }
 
   static async ready() {
     // Migrate existing coins from system.coins to flags (one-time migration)
-    for (const actor of game.actors.filter((a) => a.type === "Player")) {
+    // Skip item-piles actors - they should use native coin storage
+    for (const actor of game.actors.filter(
+      (a) => a.type === "Player" && !this.isItemPilesActor(a)
+    )) {
       await this.migrateCoinStorage(actor);
       await this.syncCoinWeightItem(actor);
     }
@@ -132,46 +209,83 @@ class CustomCoins {
   }
 
   static async migrateCoinStorage(actor) {
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
+
     const coinTypes = this.getCoinTypes();
-    let needsMigration = false;
-    const updates = {};
+    const clearCoins = {};
 
-    // Check if any coins exist in system.coins
-    for (const type of Object.keys(coinTypes)) {
-      const systemValue = actor.system.coins?.[type];
-      const flagValue = actor.getFlag(this.ID, `coins.${type}`);
+    // Check if we have any native coins to migrate
+    const hasNativeCoins = Object.keys(coinTypes).some(
+      (type) => (actor.system.coins?.[type] || 0) > 0
+    );
 
-      // If there's a value in system.coins but not in flags, migrate it
-      if (systemValue && systemValue > 0 && !flagValue) {
-        needsMigration = true;
-        updates[`coins.${type}`] = systemValue;
-        this.log(true, `Migrating ${type} for ${actor.name}: ${systemValue}`);
+    if (!hasNativeCoins) return;
+
+    // Check if Coin Weight item exists
+    const coinWeightItem = actor.items.find((i) =>
+      i.getFlag(this.ID, this.FLAGS.IS_COIN_WEIGHT)
+    );
+
+    // Check if we have existing flag values
+    const hasExistingFlags = Object.keys(coinTypes).some(
+      (type) => (actor.getFlag(this.ID, `coins.${type}`) || 0) > 0
+    );
+
+    // If there are flag values but NO Coin Weight item, the user probably
+    // disabled the module and sold the item. In this case, the native coins
+    // represent the same value, so we REPLACE flags (clear old, set new)
+    // to avoid double-counting.
+    const shouldReplace = hasExistingFlags && !coinWeightItem;
+
+    if (shouldReplace) {
+      this.log(
+        true,
+        `Detected sold Coin Weight item for ${actor.name} - replacing flag values with native coins`
+      );
+      // Clear all existing flag values first
+      for (const type of Object.keys(coinTypes)) {
+        await actor.unsetFlag(this.ID, `coins.${type}`);
       }
     }
 
-    if (needsMigration) {
-      // Set all coin values in flags
-      for (const [key, value] of Object.entries(updates)) {
-        await actor.setFlag(this.ID, key, value);
-      }
+    // Migrate native coins to flags
+    for (const type of Object.keys(coinTypes)) {
+      const systemValue = actor.system.coins?.[type];
 
-      // Clear the native system.coins to prevent double-counting
-      const clearCoins = {};
-      Object.keys(coinTypes).forEach((type) => {
-        if (actor.system.coins?.[type]) {
-          clearCoins[`system.coins.${type}`] = 0;
+      if (systemValue && systemValue > 0) {
+        if (shouldReplace) {
+          // Set directly (flags were cleared above)
+          await actor.setFlag(this.ID, `coins.${type}`, systemValue);
+          this.log(true, `Set ${type} for ${actor.name}: ${systemValue}`);
+        } else {
+          // Add to existing flag value
+          const currentFlagValue = actor.getFlag(this.ID, `coins.${type}`) || 0;
+          const newValue = currentFlagValue + systemValue;
+          await actor.setFlag(this.ID, `coins.${type}`, newValue);
+          this.log(
+            true,
+            `Migrated ${type} for ${actor.name}: ${systemValue} (total now: ${newValue})`
+          );
         }
-      });
 
-      if (Object.keys(clearCoins).length > 0) {
-        await actor.update(clearCoins);
-        this.log(true, `Cleared native coins for ${actor.name}`);
+        // Mark this coin type to be cleared from system.coins
+        clearCoins[`system.coins.${type}`] = 0;
       }
+    }
+
+    // Clear the native system.coins to prevent double-counting
+    if (Object.keys(clearCoins).length > 0) {
+      await actor.update(clearCoins);
+      this.log(true, `Cleared native coins for ${actor.name}`);
     }
   }
 
   static async syncCoinWeightItem(actor) {
     if (actor.type !== "Player") return;
+
+    // Skip item-piles actors - they should use native coin storage
+    if (this.isItemPilesActor(actor)) return;
 
     // Calculate slots for ALL coins (including GP, SP, CP)
     // We need to track everything because we need to apply the 100 free coins
@@ -179,74 +293,123 @@ class CustomCoins {
     const coins = this.getActorCoins(actor);
     const coinSlots = this.calculateCoinSlots(coins);
 
+    // Calculate item cost for reverse migration
+    // Native coins (gp, sp, cp) are stored directly
+    // Extended coins (pp, ep, custom) are converted to GP equivalent
+    const itemCost = this.calculateItemCost(coins);
+
     // Find existing coin weight item
     let coinItem = actor.items.find((i) =>
       i.getFlag(this.ID, this.FLAGS.IS_COIN_WEIGHT)
     );
 
-    if (coinSlots > 0) {
-      if (coinItem) {
-        // Update existing item if slots changed
-        const currentSlots = coinItem.system.slots?.slots_used || 0;
-        if (currentSlots !== coinSlots) {
-          await coinItem.update({
-            "system.slots.slots_used": coinSlots,
-            "system.slots.per_slot": 1,
-            "system.slots.free_carry": 0,
-          });
-          this.log(
-            false,
-            `Updated coin weight item for ${actor.name}: ${coinSlots} slots`
-          );
-        }
-      } else {
-        // Create new coin weight item
-        const itemData = {
-          name: "ðŸ’° Coin Weight",
-          type: "Basic",
-          system: {
-            slots: {
-              slots_used: coinSlots,
-              per_slot: 1,
-              free_carry: 0,
-            },
-            quantity: 1,
-            description:
-              "Automatically managed by Custom Coins module. Represents weight of ALL coins (GP, SP, CP, PP, EP, custom). The first 100 coins are free, then each additional 100 coins takes 1 slot. Do not delete.",
-            equipped: false,
-            stashed: false,
-            isPhysical: true,
-            canBeEquipped: false,
-            treasure: true,
-          },
-          flags: {
-            [this.ID]: {
-              [this.FLAGS.IS_COIN_WEIGHT]: true,
-            },
-          },
-        };
+    // Build the update data for slots and cost
+    const updateData = {
+      "system.slots.slots_used": coinSlots,
+      "system.slots.per_slot": 1,
+      "system.slots.free_carry": 0,
+      "system.cost.gp": itemCost.gp,
+      "system.cost.sp": itemCost.sp,
+      "system.cost.cp": itemCost.cp,
+    };
 
-        await actor.createEmbeddedDocuments("Item", [itemData]);
-        this.log(
-          true,
-          `Created coin weight item for ${actor.name}: ${coinSlots} slots`
-        );
-      }
-    } else if (coinItem) {
-      // No coins, set slots to 0 instead of deleting
+    if (coinItem) {
+      // Check if anything changed before updating
       const currentSlots = coinItem.system.slots?.slots_used || 0;
-      if (currentSlots !== 0) {
-        await coinItem.update({
-          "system.slots.slots_used": 0,
-          "system.slots.per_slot": 1,
-          "system.slots.free_carry": 0,
-        });
+      const currentCostGp = coinItem.system.cost?.gp || 0;
+      const currentCostSp = coinItem.system.cost?.sp || 0;
+      const currentCostCp = coinItem.system.cost?.cp || 0;
+
+      if (
+        currentSlots !== coinSlots ||
+        currentCostGp !== itemCost.gp ||
+        currentCostSp !== itemCost.sp ||
+        currentCostCp !== itemCost.cp
+      ) {
+        await coinItem.update(updateData);
         this.log(
           false,
-          `Set coin weight item to 0 slots for ${actor.name} (no coins)`
+          `Updated coin weight item for ${actor.name}: ${coinSlots} slots, cost: ${itemCost.gp}gp ${itemCost.sp}sp ${itemCost.cp}cp`
         );
       }
+    } else if (coinSlots > 0 || itemCost.gp > 0 || itemCost.sp > 0 || itemCost.cp > 0) {
+      // Create new coin weight item only if there are coins
+      const itemData = {
+        name: "💰 Coin Weight",
+        type: "Basic",
+        system: {
+          slots: {
+            slots_used: coinSlots,
+            per_slot: 1,
+            free_carry: 0,
+          },
+          cost: {
+            gp: itemCost.gp,
+            sp: itemCost.sp,
+            cp: itemCost.cp,
+          },
+          quantity: 1,
+          description:
+            "Automatically managed by Custom Coins module. Represents weight of ALL coins (GP, SP, CP, PP, EP, custom). The first 100 coins are free, then each additional 100 coins takes 1 slot. If you disable the module, you can sell this item to recover your coins. Do not delete while module is active.",
+          equipped: false,
+          stashed: false,
+          isPhysical: true,
+          canBeEquipped: false,
+          treasure: true,
+        },
+        flags: {
+          [this.ID]: {
+            [this.FLAGS.IS_COIN_WEIGHT]: true,
+          },
+        },
+      };
+
+      await actor.createEmbeddedDocuments("Item", [itemData]);
+      this.log(
+        true,
+        `Created coin weight item for ${actor.name}: ${coinSlots} slots, cost: ${itemCost.gp}gp ${itemCost.sp}sp ${itemCost.cp}cp`
+      );
     }
+  }
+
+  /**
+   * Calculate the item cost to store on the Coin Weight item.
+   * Native coins (gp, sp, cp) are stored directly.
+   * Extended coins (pp, ep, custom) are converted to GP equivalent,
+   * with fractional values properly converted to SP and CP.
+   */
+  static calculateItemCost(coins) {
+    const coinTypes = this.getCoinTypes();
+
+    // Start with native coins
+    let gp = coins.gp || 0;
+    let sp = coins.sp || 0;
+    let cp = coins.cp || 0;
+
+    // Convert non-native coins to GP equivalent
+    let additionalGpValue = 0;
+    for (const [type, count] of Object.entries(coins)) {
+      if (["gp", "sp", "cp"].includes(type)) continue;
+      if (!coinTypes[type] || count <= 0) continue;
+
+      additionalGpValue += count * coinTypes[type].value;
+    }
+
+    // Convert the additional GP value, handling fractions
+    // 1 GP = 10 SP, 1 SP = 10 CP
+    const additionalGp = Math.floor(additionalGpValue);
+    const remainingAfterGp = additionalGpValue - additionalGp;
+
+    const additionalSp = Math.floor(remainingAfterGp * 10);
+    const remainingAfterSp = (remainingAfterGp * 10) - additionalSp;
+
+    const additionalCp = Math.round(remainingAfterSp * 10);
+
+    gp += additionalGp;
+    sp += additionalSp;
+    cp += additionalCp;
+
+    return { gp, sp, cp };
   }
 
   static onPreDeleteItem(item, options, userId) {
@@ -438,17 +601,19 @@ class CustomCoins {
 
     // Create inputs for all enabled coin types in order
     enabledTypes.forEach(([typeKey, config]) => {
-      const value = coins[typeKey] || 0;
+      const rawValue = coins[typeKey] || 0;
+      // Use empty string for 0 so placeholder shows instead of "0"
+      const displayValue = rawValue > 0 ? rawValue : "";
       const isNative = ["gp", "sp", "cp"].includes(typeKey);
 
       // Create a new container matching Shadowdark's structure
       const newContainer = $('<div class="form-group alt-coin-group"></div>');
 
       // Use a different name for our visible inputs to avoid conflicts
-      const input = $(`<input 
-        type="number" 
-        name="alt-coin-${typeKey}" 
-        value="${value}" 
+      const input = $(`<input
+        type="number"
+        name="alt-coin-${typeKey}"
+        value="${displayValue}"
         min="0"
         data-dtype="Number"
         data-coin-type="${typeKey}"
